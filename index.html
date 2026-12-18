@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Số người trong phòng</title>
+<meta name="description" content="Xem số người đang có trong phòng và mức độ đông đúc theo thời gian thực.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #E8EDF1;
+    --ink: #14212B;
+    --muted: #5B6B78;
+    --housing: #1B2A35;
+    --g: #1FA35B;
+    --y: #F2A900;
+    --r: #D93B30;
+    --off: #8895A0;
+    --state: var(--off);
+    --font: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font);
+    display: flex;
+    justify-content: center;
+    padding: 28px 20px 40px;
+  }
+  body[data-state="it"]   { --state: var(--g); }
+  body[data-state="vua"]  { --state: var(--y); }
+  body[data-state="dong"] { --state: var(--r); }
+  body[data-state="off"]  { --state: var(--off); }
+
+  main { width: 100%; max-width: 560px; }
+
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 28px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0; }
+  .live { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--state); display: inline-block; }
+
+  .board { display: grid; grid-template-columns: 92px 1fr; gap: 28px; align-items: stretch; }
+
+  .lamp {
+    background: var(--housing);
+    border-radius: 46px;
+    padding: 12px;
+    display: flex; flex-direction: column; gap: 12px; align-items: center;
+  }
+  .bulb {
+    width: 68px; aspect-ratio: 1; border-radius: 50%;
+    background: color-mix(in srgb, var(--c) 16%, var(--housing));
+    transition: background .4s, box-shadow .4s;
+  }
+  .bulb[data-c="g"] { --c: var(--g); }
+  .bulb[data-c="y"] { --c: var(--y); }
+  .bulb[data-c="r"] { --c: var(--r); }
+  .bulb.on { background: var(--c); box-shadow: 0 0 28px 4px color-mix(in srgb, var(--c) 55%, transparent); }
+
+  .readout { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .count {
+    font-size: clamp(88px, 26vw, 160px);
+    font-weight: 800; line-height: .9; letter-spacing: -.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .cap { font-size: 15px; color: var(--muted); margin-top: 10px; }
+  .status { font-size: 30px; font-weight: 800; color: var(--state); margin-top: 22px; line-height: 1.1; }
+  body[data-state="vua"] .status { color: #9A6B00; }
+  .hint { font-size: 15px; color: var(--ink); margin-top: 4px; }
+
+  .scale { margin-top: 32px; }
+  .track { position: relative; display: flex; height: 12px; border-radius: 6px; overflow: hidden; }
+  .track span:nth-child(1) { background: var(--g); }
+  .track span:nth-child(2) { background: var(--y); }
+  .track span:nth-child(3) { background: var(--r); }
+  .pin {
+    position: absolute; top: -5px; width: 4px; height: 22px; margin-left: -2px;
+    background: var(--ink); border-radius: 2px; transition: left .5s ease;
+  }
+  .ticks { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .legend { margin: 18px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+
+  footer { margin-top: 28px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  footer.warn { color: var(--r); font-weight: 600; }
+
+  @media (max-width: 380px) {
+    .board { grid-template-columns: 76px 1fr; gap: 18px; }
+    .bulb { width: 54px; }
+    .lamp { padding: 10px; border-radius: 38px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bulb, .pin { transition: none; }
+  }
+</style>
+</head>
+<body data-state="off">
+<main>
+  <header>
+    <h1 id="room">Phòng học</h1>
+    <span class="live"><i></i><span id="liveText">Đang tải</span></span>
+  </header>
+
+  <section class="board" aria-label="Tình trạng phòng">
+    <div class="lamp" aria-hidden="true">
+      <div class="bulb" data-c="r" id="bR"></div>
+      <div class="bulb" data-c="y" id="bY"></div>
+      <div class="bulb" data-c="g" id="bG"></div>
+    </div>
+    <div class="readout" aria-live="polite">
+      <div class="count" id="count">--</div>
+      <div class="cap" id="cap">người trong phòng</div>
+      <div class="status" id="status">Đang tải dữ liệu</div>
+      <div class="hint" id="hint"></div>
+    </div>
+  </section>
+
+  <section class="scale" aria-hidden="true">
+    <div class="track" id="track">
+      <span></span><span></span><span></span>
+      <div class="pin" id="pin" style="left:0%"></div>
+    </div>
+    <div class="ticks"><span>0</span><span id="t1"></span><span id="t2"></span><span id="tMax"></span></div>
+  </section>
+
+  <ul class="legend" id="legend"></ul>
+  <footer id="foot"></footer>
+</main>
+
+<script>
+  // ====== CHỈNH Ở ĐÂY ======
+  const CONFIG = {
+    DB_URL: "https://nhapmon-default-rtdb.asia-southeast1.firebasedatabase.app/phong.json",
+    ROOM: "Phòng tự học 1",   // tên hiển thị
+    MAX: 100,            // sức chứa tối đa (giống SO_NGUOI_TOI_DA)
+    N1: 5,               // giống N1 trong code ESP32
+    N2: 80,              // giống N2 trong code ESP32
+    POLL_MS: 3000,       // tần suất hỏi dữ liệu mới
+    STALE_MS: 150000     // quá thời gian này không có dữ liệu mới => coi như thiết bị mất kết nối
+  };
+  // =========================
+
+  const STATES = {
+    it:   { label: "Vắng",     hint: "Còn nhiều chỗ trống" },
+    vua:  { label: "Vừa phải", hint: "Vẫn còn chỗ" },
+    dong: { label: "Đông",     hint: "Gần hết chỗ" },
+    off:  { label: "Chưa có dữ liệu", hint: "" }
+  };
+
+  const $ = id => document.getElementById(id);
+
+  function stateFromCount(c) {
+    return c < CONFIG.N1 ? "it" : (c <= CONFIG.N2 ? "vua" : "dong");
+  }
+
+  function setLamp(state) {
+    $("bG").classList.toggle("on", state === "it");
+    $("bY").classList.toggle("on", state === "vua");
+    $("bR").classList.toggle("on", state === "dong");
+  }
+
+  function setState(state, liveText) {
+    document.body.dataset.state = state;
+    setLamp(state);
+    $("status").textContent = STATES[state].label;
+    $("hint").textContent = STATES[state].hint;
+    $("liveText").textContent = liveText;
+  }
+
+  function showOffline(message) {
+    setState("off", "Ngoại tuyến");
+    $("status").textContent = message;
+    $("hint").textContent = "";
+  }
+
+  function render(d) {
+    const count = Number(d.count);
+    if (!Number.isFinite(count)) { showOffline("Dữ liệu không hợp lệ"); return; }
+    const max = Number(d.max) || CONFIG.MAX;
+    const state = STATES[d.status] && d.status !== "off" ? d.status : stateFromCount(count);
+
+    $("count").textContent = count;
+    $("cap").textContent = "người trong phòng, tối đa " + max;
+    $("pin").style.left = Math.min(100, Math.max(0, count / max * 100)) + "%";
+
+    const foot = $("foot");
+    const age = d.ts ? Date.now() - Number(d.ts) : 0;
+    if (d.ts && age > CONFIG.STALE_MS) {
+      setState("off", "Ngoại tuyến");
+      $("status").textContent = "Thiết bị mất kết nối";
+      $("hint").textContent = "Số liệu bên trên là lần cập nhật cuối";
+      foot.className = "warn";
+      foot.textContent = "Cập nhật lần cuối lúc " + new Date(Number(d.ts)).toLocaleTimeString("vi-VN");
+      return;
+    }
+    setState(state, "Trực tiếp");
+    foot.className = "";
+    foot.textContent = d.ts ? "Cập nhật lúc " + new Date(Number(d.ts)).toLocaleTimeString("vi-VN") : "";
+  }
+
+  function buildStaticParts() {
+    $("room").textContent = CONFIG.ROOM;
+    document.title = CONFIG.ROOM + " - số người hiện tại";
+    const t = $("track").children;
+    const w1 = CONFIG.N1 / CONFIG.MAX * 100, w2 = (CONFIG.N2 - CONFIG.N1) / CONFIG.MAX * 100;
+    t[0].style.width = w1 + "%";
+    t[1].style.width = w2 + "%";
+    t[2].style.flex = "1";
+    $("t1").textContent = CONFIG.N1;
+    $("t2").textContent = CONFIG.N2;
+    $("tMax").textContent = CONFIG.MAX;
+    $("legend").innerHTML =
+      "<li>Vắng: dưới " + CONFIG.N1 + " người</li>" +
+      "<li>Vừa phải: từ " + CONFIG.N1 + " đến " + CONFIG.N2 + " người</li>" +
+      "<li>Đông: trên " + CONFIG.N2 + " người</li>";
+  }
+
+  async function poll() {
+    if (document.hidden) return;
+    try {
+      const res = await fetch(CONFIG.DB_URL, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const d = await res.json();
+      if (!d) { showOffline("Chưa có dữ liệu từ thiết bị"); return; }
+      render(d);
+    } catch (e) {
+      showOffline("Không tải được dữ liệu");
+      $("foot").className = "warn";
+      $("foot").textContent = "Kiểm tra kết nối mạng của bạn rồi thử lại.";
+    }
+  }
+
+  buildStaticParts();
+  if (CONFIG.DB_URL.includes("TEN-PROJECT")) {
+    showOffline("Chưa cấu hình DB_URL");
+    $("foot").textContent = "Mở file index.html, thay DB_URL bằng đường dẫn Firebase của bạn.";
+  } else {
+    poll();
+    setInterval(poll, CONFIG.POLL_MS);
+    document.addEventListener("visibilitychange", poll);
+  }
+</script>
+</body>
+</html>
