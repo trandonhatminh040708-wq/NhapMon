@@ -103,7 +103,7 @@
   const CFG = {
     DB: "https://nhapmon-default-rtdb.asia-southeast1.firebasedatabase.app",
     POLL_MS: 3000,
-    STALE_MS: 150000,           // quá thời gian này không có dữ liệu mới => "Mất kết nối"
+    STALE_MS: 15000,            // ESP32 báo mỗi 5 giây; 15 giây không thấy dữ liệu đổi => "Mất kết nối"
     // Dữ liệu của mỗi phòng nằm ở: thuvien/<id tầng>/<id phòng>
     TANG: [
       { id:"tang1", so:1, ten:"Tầng 1", mota:"Mượn trả, gửi đồ",
@@ -152,7 +152,8 @@
     if (!d) return { s:"none" };
     const c = Number(d.count), max = Number(d.max) || 100;
     if (!Number.isFinite(c)) return { s:"none" };
-    if (d.ts && Date.now() - Number(d.ts) > CFG.STALE_MS) return { s:"off", c, max };
+    const sn = SEEN[tid + "/" + p.id];
+    if (d.ts && sn && Date.now() - sn.at > CFG.STALE_MS) return { s:"off", c, max };
     const s = ST[d.status] && LIVE.includes(d.status) ? d.status : (c < 5 ? "it" : (c <= max * 0.8 ? "vua" : "dong"));
     return { s, c, max };
   }
@@ -168,7 +169,7 @@
       return `<a class="floor" href="#${t.id}">
         <div class="no"><small>TẦNG</small><span>${t.so}</span></div>
         <h4>${t.ten}</h4><p>${t.mota || ""}</p>
-        <div class="meta"><div class="dots">${st.rs.map(r => `<i class="dot ${r.s}" title="${ST[r.s]}"></i>`).join("")}</div><span><b>${st.total}</b> người</span></div>
+        <div class="meta"><div class="dots">${st.rs.map(r => `<i class="dot ${r.s}" title="${ST[r.s]}"></i>`).join("")}</div></div>
       </a>`;
     }).join("");
     return `<h2>Chọn tầng</h2>
@@ -188,7 +189,7 @@
         <div class="bar ${r.s}"><i style="width:${pct}%"></i></div>
       </div>`;
     }).join("");
-    return `<div class="head"><h2>${t.ten}</h2><div class="tot">Tổng <b>${st.total}</b> người</div></div>
+    return `<div class="head"><h2>${t.ten}</h2></div>
       <a class="back" href="#">‹ Chọn tầng khác</a>
       <div class="rooms">${rooms}</div>`;
   }
@@ -215,13 +216,25 @@
     return o;
   }
 
+  // Theo dõi lúc nào `ts` đổi (đo bằng đồng hồ của máy xem, không phụ thuộc đồng hồ máy bị lệch)
+  const SEEN = {};
+  function track() {
+    CFG.TANG.forEach(t => t.phong.forEach(p => {
+      const d = (DATA[t.id] || {})[p.id]; if (!d || !d.ts) return;
+      const k = t.id + "/" + p.id, s = SEEN[k];
+      if (!s) SEEN[k] = { ts: d.ts, at: Date.now() - Number(d.ts) > 60000 ? 0 : Date.now() };   // lần đầu thấy mà ts đã quá cũ => coi là mất kết nối
+      else if (s.ts !== d.ts) { s.ts = d.ts; s.at = Date.now(); }
+    }));
+  }
+
   async function poll() {
-    if (DEMO) { DATA = demoData(); ok = true; last = new Date(); render(); return; }
+    if (DEMO) { DATA = demoData(); track(); ok = true; last = new Date(); render(); return; }
     if (document.hidden) return;
     try {
       const r = await fetch(CFG.DB + "/thuvien.json", { cache: "no-store" });
       if (!r.ok) throw new Error(r.status);
       DATA = (await r.json()) || {};
+      track();
       ok = true; last = new Date();
     } catch (e) { ok = false; }
     render();
