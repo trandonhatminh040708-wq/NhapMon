@@ -438,7 +438,8 @@
     // ====== CHỈNH Ở ĐÂY ======
     const CFG = {
       DB: "https://nhapmon-default-rtdb.asia-southeast1.firebasedatabase.app",
-      STALE_MS: 10000,            // ESP32 báo mỗi 5 giây; 10 giây không thấy dữ liệu đổi => "Mất kết nối"
+      POLL_MS: 500,
+      STALE_MS: 10000,            // ESP32 báo mỗi 5 giây; 15 giây không thấy dữ liệu đổi => "Mất kết nối"
       // Dữ liệu của mỗi phòng nằm ở: thuvien/<id tầng>/<id phòng>
       TANG: [
         {
@@ -491,7 +492,6 @@
     const DEMO = new URLSearchParams(location.search).has("demo");   // thêm ?demo vào link để xem thử giao diện
     const $ = s => document.querySelector(s);
     let DATA = {}, ok = null, last = null;
-    let es = null, lastEvent = 0, htmlCu = "";
 
     function info(tid, p) {
       const d = (DATA[tid] || {})[p.id];
@@ -544,9 +544,8 @@
       const t = CFG.TANG.find(x => x.id === location.hash.slice(1));
       $("#crumb").innerHTML = `<a href="https://www.hust.edu.vn" target="_blank" rel="noopener">Trang chủ</a><b>›</b>` +
         (t ? `<a href="#">Thư viện</a><b>›</b><span>${t.ten}</span>` : `<span>Thư viện</span>`);
-      const html = (DEMO ? `<div class="demo">Đang xem dữ liệu minh họa (?demo). Bỏ ?demo khỏi link để xem số liệu thật.</div>` : "") +
+      $("#app").innerHTML = (DEMO ? `<div class="demo">Đang xem dữ liệu minh họa (?demo). Bỏ ?demo khỏi link để xem số liệu thật.</div>` : "") +
         (t ? floorView(t) : homeView());
-      if (html !== htmlCu) $("#app").innerHTML = htmlCu = html;   // chỉ vẽ lại khi nội dung đổi, tránh nhấp nháy
       const f = $("#foot");
       f.className = "note" + (ok === false ? " warn" : "");
       f.textContent = ok === false ? "Không tải được dữ liệu, kiểm tra kết nối mạng."
@@ -576,52 +575,22 @@
       }));
     }
 
-    // Ghi một thay đổi Firebase gửi về vào DATA (path dạng "/", "/tang4" hoặc "/tang4/p418/count")
-    function setPath(path, value) {
-      const keys = path.split("/").filter(Boolean);
-      if (!keys.length) { DATA = value || {}; return; }
-      const end = keys.pop();
-      let o = DATA;
-      keys.forEach(k => { if (!o[k] || typeof o[k] !== "object") o[k] = {}; o = o[k]; });
-      if (value === null) delete o[end]; else o[end] = value;
-    }
-
-    function onData(e) {
-      const msg = JSON.parse(e.data);
-      if (e.type === "put") setPath(msg.path, msg.data);
-      else Object.entries(msg.data || {}).forEach(([k, v]) => setPath(msg.path + "/" + k, v));   // patch
-      lastEvent = Date.now();
-      track();
-      ok = true; last = new Date();
-      render();
-    }
-
-    // Giữ một kết nối mở: Firebase tự đẩy dữ liệu về ngay khi ESP32 ghi, không cần hỏi lại liên tục
-    function connect() {
-      if (es) es.close();
-      lastEvent = Date.now();
-      es = new EventSource(CFG.DB + "/thuvien.json");
-      es.addEventListener("put", onData);
-      es.addEventListener("patch", onData);
-      es.addEventListener("keep-alive", () => { lastEvent = Date.now(); ok = true; });
-      const stop = () => { es.close(); ok = false; render(); };   // Rules không cho đọc
-      es.addEventListener("cancel", stop);
-      es.addEventListener("auth_revoked", stop);
-      es.onerror = () => { ok = false; render(); };               // trình duyệt tự nối lại
-    }
-
-    // Mỗi giây: cập nhật trạng thái "Mất kết nối", và nối lại nếu đường truyền im quá lâu
-    function tick() {
-      if (DEMO) { DATA = demoData(); track(); ok = true; last = new Date(); }
-      else if (Date.now() - lastEvent > (es.readyState === EventSource.CLOSED ? 5000 : 70000)) connect();
+    async function poll() {
+      if (DEMO) { DATA = demoData(); track(); ok = true; last = new Date(); render(); return; }
+      if (document.hidden) return;
+      try {
+        const r = await fetch(CFG.DB + "/thuvien.json", { cache: "no-store" });
+        if (!r.ok) throw new Error(r.status);
+        DATA = (await r.json()) || {};
+        track();
+        ok = true; last = new Date();
+      } catch (e) { ok = false; }
       render();
     }
 
     window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
-    window.addEventListener("online", () => { if (!DEMO) connect(); });
-    document.addEventListener("visibilitychange", () => { if (!DEMO && !document.hidden) connect(); });
-    if (!DEMO) connect();
-    render(); setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", poll);
+    render(); poll(); setInterval(poll, CFG.POLL_MS);
   </script>
 </body>
 
